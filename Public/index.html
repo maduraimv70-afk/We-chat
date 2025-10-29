@@ -1,0 +1,115 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>jQuery Chat Demo</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 0; padding: 0; display:flex; height:100vh; }
+    #sidebar { width:240px; padding:16px; background:#f2f2f2; box-sizing:border-box; }
+    #main { flex:1; display:flex; flex-direction:column; }
+    #messages { flex:1; padding:12px; overflow:auto; background:#fff; }
+    .msg { margin-bottom:10px; }
+    .meta { font-size:12px; color:#666; }
+    #composer { display:flex; padding:12px; border-top:1px solid #ddd; }
+    #text { flex:1; padding:8px; font-size:14px; }
+    #send { padding:8px 12px; margin-left:8px; }
+    .you { background:#e6ffed; padding:8px; border-radius:6px; display:inline-block; }
+    .other { background:#f0f0f0; padding:8px; border-radius:6px; display:inline-block; }
+  </style>
+</head>
+<body>
+  <div id="sidebar">
+    <h3>jQuery Chat</h3>
+    <label>Username</label><br/>
+    <input id="username" placeholder="your name" /><br/><br/>
+    <button id="setName">Set</button>
+    <hr/>
+    <small>Tip: open multiple tabs to test.</small>
+  </div>
+
+  <div id="main">
+    <div id="messages"></div>
+
+    <div id="composer">
+      <input id="text" placeholder="Type a message..." />
+      <button id="send">Send</button>
+    </div>
+  </div>
+
+  <script>
+  $(function(){
+    var username = localStorage.getItem('chat_name') || '';
+
+    if(username) { $('#username').val(username); }
+
+    $('#setName').on('click', function(){
+      var name = $('#username').val().trim();
+      if(!name) return alert('Enter a name');
+      username = name;
+      localStorage.setItem('chat_name', name);
+      $('#username').blur();
+    });
+
+    function renderMessage(m) {
+      var side = m.username === username ? 'you' : 'other';
+      var $el = $('<div class="msg">')
+        .append($('<div class="'+side+'">').text(m.text))
+        .append($('<div class="meta">').text(m.username + ' · ' + new Date(m.ts).toLocaleString()));
+      return $el;
+    }
+
+    // === Polling strategy: fetch every 2s ===
+    var lastTs = 0;
+    function fetchMessages() {
+      $.ajax({
+        url: '/messages',
+        method: 'GET',
+        data: { since: lastTs },
+        success: function(data) {
+          // expect data = {messages: [{id, username, text, ts}, ...]}
+          if(!Array.isArray(data.messages)) return;
+          data.messages.forEach(function(m){
+            $('#messages').append(renderMessage(m));
+            lastTs = Math.max(lastTs, m.ts);
+          });
+          // auto-scroll
+          $('#messages').scrollTop($('#messages')[0].scrollHeight);
+        },
+        error: function(){ /* handle errors if needed */ }
+      });
+    }
+    // initial load
+    fetchMessages();
+    // poll every 2 seconds
+    setInterval(fetchMessages, 2000);
+
+    // send message
+    $('#send').on('click', sendMessage);
+    $('#text').on('keydown', function(e){ if(e.key === 'Enter') sendMessage(); });
+
+    function sendMessage(){
+      if(!username) return alert('Set your username first.');
+      var text = $('#text').val().trim();
+      if(!text) return;
+      var payload = { username: username, text: text };
+      $.ajax({
+        url: '/send',
+        method: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify(payload),
+        success: function(resp){
+          $('#text').val('');
+          // For immediate feedback: append message (server will also return via polling)
+          var m = resp.message || { username: username, text: text, ts: Date.now() };
+          $('#messages').append(renderMessage(m));
+          $('#messages').scrollTop($('#messages')[0].scrollHeight);
+        },
+        error: function(){ alert('Send failed'); }
+      });
+    }
+  });
+  </script>
+</body>
+</html>
